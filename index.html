@@ -37,6 +37,7 @@
     color: #444;
   }
   label:first-child { margin-top: 0; }
+  label .req { color: #c62828; font-weight: normal; margin-left: 4px; }
   select, input[type=text], input[type=number] {
     width: 100%;
     padding: 12px;
@@ -45,6 +46,7 @@
     border-radius: 8px;
     background: #fafafa;
   }
+  input:disabled { background: #eee; color: #999; }
   .btn {
     width: 100%;
     padding: 16px;
@@ -77,8 +79,9 @@
     font-size: 14px;
   }
   .result-box b { font-size: 16px; }
-  table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  th, td { padding: 6px 4px; border-bottom: 1px solid #eee; text-align: left; }
+  .table-wrap { width: 100%; overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th, td { padding: 6px 4px; border-bottom: 1px solid #eee; text-align: left; white-space: nowrap; }
   tfoot td { font-weight: bold; border-top: 2px solid #333; }
   .pill {
     display: inline-block;
@@ -138,19 +141,48 @@
     <div class="timer" id="timerDisp">00:00</div>
     <button class="btn btn-start" id="btnStart">▶ 作業開始</button>
 
-    <label>一枚の作業時間（秒）</label>
+    <label>1回（1個）あたりの作業時間（秒）</label>
     <input type="number" id="seconds" step="1" placeholder="作業開始→完了で自動入力。手入力もOK">
     <div class="hint">作業開始・完了を押さなくても、直接数字を入れてOKです</div>
 
+    <label>導入後の扱い</label>
+    <select id="status">
+      <option value="">選んでください</option>
+      <option>なくなる</option>
+      <option>減る</option>
+      <option>変わらない</option>
+      <option>新たに増える</option>
+    </select>
+
     <label>複合機（C1）で加工した場合の仮の時間（秒）</label>
     <input type="number" id="virtualSeconds" step="1" placeholder="わかる範囲で。なくなる作業は 0">
+    <div class="hint">「導入後の扱い」で「なくなる」を選ぶと自動で0になります</div>
 
     <div class="result-box" id="reductionBox" style="display:none">
-      この作業で浮く時間：<b id="reductionVal">-</b> 秒
+      この作業1回で浮く時間：<b id="reductionVal">-</b> 秒
     </div>
 
-    <label>メモ（任意）</label>
-    <input type="text" id="memo" placeholder="気づいたことがあれば">
+    <label>数量</label>
+    <div class="row2">
+      <div>
+        <input type="number" id="quantity" step="1" min="0" placeholder="例：8">
+      </div>
+      <div>
+        <select id="unit">
+          <option value="1日">1日</option>
+          <option value="1週">1週</option>
+          <option value="1か月">1か月</option>
+        </select>
+      </div>
+    </div>
+    <div class="hint">この作業を、選んだ期間の中で何回行うか</div>
+
+    <div class="result-box" id="dailyBox" style="display:none">
+      1日あたりの浮く時間：<b id="dailyVal">-</b> 分
+    </div>
+
+    <label>理由（なぜ減るか）<span class="req">※必須</span></label>
+    <input type="text" id="reason" placeholder="例：レーザー加工で抜きバリが出ないため">
 
     <button class="btn btn-save" id="btnSave" disabled>保存する</button>
     <div class="hint" id="saveStatus"></div>
@@ -161,11 +193,13 @@
       <strong>今日の記録</strong>
       <button class="link-btn" id="btnSync">未送信を送る</button>
     </div>
+    <div class="table-wrap">
     <table>
-      <thead><tr><th>記入者</th><th>品番</th><th>作業</th><th>秒</th><th>浮く秒</th><th></th></tr></thead>
+      <thead><tr><th>記入者</th><th>品番</th><th>作業</th><th>扱い</th><th>浮く秒</th><th>1日分(分)</th><th></th></tr></thead>
       <tbody id="historyBody"></tbody>
-      <tfoot><tr><td colspan="3">合計</td><td id="totalMinutes">0</td><td id="totalReduction">0</td><td></td></tr></tfoot>
+      <tfoot><tr><td colspan="4">合計</td><td id="totalReduction">0</td><td id="totalDaily">0</td><td></td></tr></tfoot>
     </table>
+    </div>
     <div class="hint" id="totalConv"></div>
   </div>
 
@@ -201,6 +235,13 @@ function fmtTimer(ms) {
   return m + ':' + s;
 }
 
+function dailyFactor(unit) {
+  if (unit === '1日') return 1;
+  if (unit === '1週') return 1/5;
+  if (unit === '1か月') return 1/21.7;
+  return 0;
+}
+
 el('btnStart').addEventListener('click', () => {
   if (!startTime) {
     startTime = Date.now();
@@ -222,6 +263,17 @@ el('btnStart').addEventListener('click', () => {
   }
 });
 
+el('status').addEventListener('change', () => {
+  if (el('status').value === 'なくなる') {
+    el('virtualSeconds').value = '0';
+    el('virtualSeconds').disabled = true;
+  } else {
+    el('virtualSeconds').disabled = false;
+  }
+  updateReduction();
+  updateSaveEnabled();
+});
+
 function updateReduction() {
   const s = parseFloat(el('seconds').value);
   const v = parseFloat(el('virtualSeconds').value);
@@ -231,16 +283,38 @@ function updateReduction() {
   } else {
     el('reductionBox').style.display = 'none';
   }
+  updateDaily();
 }
-el('seconds').addEventListener('input', () => { updateSaveEnabled(); updateReduction(); });
-el('virtualSeconds').addEventListener('input', updateReduction);
+
+function updateDaily() {
+  const s = parseFloat(el('seconds').value);
+  const v = parseFloat(el('virtualSeconds').value);
+  const q = parseFloat(el('quantity').value);
+  const unit = el('unit').value;
+  if (!isNaN(s) && !isNaN(v) && !isNaN(q) && q >= 0) {
+    const perOccurrenceReductionSec = s - v;
+    const occurrencesPerDay = q * dailyFactor(unit);
+    const dailyMin = perOccurrenceReductionSec * occurrencesPerDay / 60;
+    el('dailyBox').style.display = 'block';
+    el('dailyVal').textContent = dailyMin.toFixed(1);
+  } else {
+    el('dailyBox').style.display = 'none';
+  }
+}
+
+['seconds','virtualSeconds'].forEach(id => el(id).addEventListener('input', () => { updateSaveEnabled(); updateReduction(); }));
+['quantity','unit'].forEach(id => el(id).addEventListener('input', updateDaily));
+el('unit').addEventListener('change', updateDaily);
 
 function updateSaveEnabled() {
-  const ok = el('worker').value && el('partNo').value && el('workType').value && el('seconds').value;
+  const ok = el('worker').value && el('partNo').value && el('workType').value
+    && el('seconds').value && el('status').value && el('reason').value.trim();
   el('btnSave').disabled = !ok;
 }
-['worker','partNo','workType'].forEach(id => el(id).addEventListener('input', updateSaveEnabled));
-['worker','partNo','workType'].forEach(id => el(id).addEventListener('change', updateSaveEnabled));
+['worker','partNo','workType','status','reason'].forEach(id => {
+  el(id).addEventListener('input', updateSaveEnabled);
+  el(id).addEventListener('change', updateSaveEnabled);
+});
 
 function refreshPartNoList() {
   const list = loadRecords();
@@ -264,18 +338,29 @@ async function sendToSheet(record) {
 }
 
 el('btnSave').addEventListener('click', async () => {
+  const secondsVal = parseFloat(el('seconds').value) || 0;
+  const virtualVal = el('virtualSeconds').value === '' ? '' : parseFloat(el('virtualSeconds').value);
+  const reductionSeconds = (virtualVal !== '') ? (secondsVal - virtualVal) : '';
+  const quantityVal = el('quantity').value === '' ? '' : parseFloat(el('quantity').value);
+  const unitVal = el('unit').value;
+  const dailyReductionMinutes = (reductionSeconds !== '' && quantityVal !== '')
+    ? (reductionSeconds * quantityVal * dailyFactor(unitVal) / 60)
+    : '';
+
   const record = {
     id: Date.now() + '-' + Math.random().toString(36).slice(2,7),
     date: todayStr(),
     worker: el('worker').value,
     partNo: el('partNo').value,
     workType: el('workType').value,
-    minutes: parseFloat(el('seconds').value) || 0,
-    virtualMinutes: el('virtualSeconds').value === '' ? '' : parseFloat(el('virtualSeconds').value),
-    reduction: (el('virtualSeconds').value !== '' && el('seconds').value !== '')
-      ? (parseFloat(el('seconds').value) - parseFloat(el('virtualSeconds').value))
-      : '',
-    memo: el('memo').value,
+    seconds: secondsVal,
+    status: el('status').value,
+    virtualSeconds: virtualVal,
+    reductionSeconds: reductionSeconds,
+    quantity: quantityVal,
+    unit: unitVal,
+    dailyReductionMinutes: dailyReductionMinutes,
+    reason: el('reason').value,
     synced: false
   };
 
@@ -293,9 +378,14 @@ el('btnSave').addEventListener('click', async () => {
   el('partNo').value = '';
   el('workType').value = '';
   el('seconds').value = '';
+  el('status').value = '';
   el('virtualSeconds').value = '';
-  el('memo').value = '';
+  el('virtualSeconds').disabled = false;
+  el('quantity').value = '';
+  el('unit').value = '1日';
+  el('reason').value = '';
   el('reductionBox').style.display = 'none';
+  el('dailyBox').style.display = 'none';
   updateSaveEnabled();
   refreshPartNoList();
   renderHistory();
@@ -320,27 +410,29 @@ function renderHistory() {
   const list = loadRecords().filter(r => r.date === today);
   const tbody = el('historyBody');
   tbody.innerHTML = '';
-  let totalSec = 0, totalRed = 0;
+  let totalRed = 0, totalDaily = 0;
   list.slice().reverse().forEach(r => {
-    totalSec += r.minutes || 0;
-    totalRed += (typeof r.reduction === 'number') ? r.reduction : 0;
+    totalRed += (typeof r.reductionSeconds === 'number') ? r.reductionSeconds : 0;
+    totalDaily += (typeof r.dailyReductionMinutes === 'number') ? r.dailyReductionMinutes : 0;
     const tr = document.createElement('tr');
     tr.innerHTML = `
       <td>${r.worker}</td>
       <td>${r.partNo}</td>
       <td>${r.workType}</td>
-      <td>${Math.round(r.minutes||0)}</td>
-      <td>${typeof r.reduction === 'number' ? Math.round(r.reduction) : '-'}</td>
+      <td>${r.status || '-'}</td>
+      <td>${typeof r.reductionSeconds === 'number' ? Math.round(r.reductionSeconds) : '-'}</td>
+      <td>${typeof r.dailyReductionMinutes === 'number' ? r.dailyReductionMinutes.toFixed(1) : '-'}</td>
       <td><span class="pill ${r.synced ? 'ok' : 'wait'}">${r.synced ? '送信済' : '未送信'}</span></td>
     `;
     tbody.appendChild(tr);
   });
-  el('totalMinutes').textContent = Math.round(totalSec);
   el('totalReduction').textContent = Math.round(totalRed);
-  el('totalConv').textContent = `（合計 約${(totalSec/60).toFixed(1)}分、浮く時間 約${(totalRed/60).toFixed(1)}分）`;
+  el('totalDaily').textContent = totalDaily.toFixed(1);
+  el('totalConv').textContent = `（1日あたり浮く時間の合計：約${totalDaily.toFixed(1)}分）`;
 }
 
 // 起動時
+el('unit').value = '1日';
 refreshPartNoList();
 renderHistory();
 window.addEventListener('online', () => el('btnSync').click());
