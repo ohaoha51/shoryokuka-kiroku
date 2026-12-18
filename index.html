@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>第二工場 作業記録</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif;
+    background: #f2f3f5;
+    color: #222;
+    padding-bottom: 40px;
+  }
+  header {
+    background: #1b3a5c;
+    color: #fff;
+    padding: 14px 16px;
+    text-align: center;
+  }
+  header h1 { font-size: 18px; margin: 0; }
+  header p { font-size: 12px; margin: 4px 0 0; opacity: 0.85; }
+  main { max-width: 480px; margin: 0 auto; padding: 14px; }
+  .card {
+    background: #fff;
+    border-radius: 12px;
+    padding: 16px;
+    margin-bottom: 14px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+  }
+  label {
+    display: block;
+    font-size: 13px;
+    font-weight: bold;
+    margin: 12px 0 6px;
+    color: #444;
+  }
+  label:first-child { margin-top: 0; }
+  select, input[type=text], input[type=number] {
+    width: 100%;
+    padding: 12px;
+    font-size: 16px;
+    border: 1px solid #ccc;
+    border-radius: 8px;
+    background: #fafafa;
+  }
+  .btn {
+    width: 100%;
+    padding: 16px;
+    font-size: 17px;
+    font-weight: bold;
+    border: none;
+    border-radius: 10px;
+    margin-top: 14px;
+    cursor: pointer;
+  }
+  .btn-start { background: #2e7d32; color: #fff; }
+  .btn-stop { background: #c62828; color: #fff; }
+  .btn-save { background: #1b3a5c; color: #fff; }
+  .btn-save:disabled { background: #aaa; }
+  .timer {
+    text-align: center;
+    font-size: 36px;
+    font-weight: bold;
+    margin: 14px 0 0;
+    letter-spacing: 1px;
+  }
+  .row2 { display: flex; gap: 10px; }
+  .row2 > div { flex: 1; }
+  .hint { font-size: 12px; color: #777; margin-top: 4px; }
+  .result-box {
+    background: #eef3f8;
+    border-radius: 8px;
+    padding: 10px 12px;
+    margin-top: 10px;
+    font-size: 14px;
+  }
+  .result-box b { font-size: 16px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { padding: 6px 4px; border-bottom: 1px solid #eee; text-align: left; }
+  tfoot td { font-weight: bold; border-top: 2px solid #333; }
+  .pill {
+    display: inline-block;
+    font-size: 11px;
+    padding: 2px 8px;
+    border-radius: 10px;
+    background: #ddd;
+  }
+  .pill.ok { background: #c8e6c9; color: #1b5e20; }
+  .pill.wait { background: #ffe0b2; color: #e65100; }
+  .toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+  .link-btn { background: none; border: none; color: #1b3a5c; font-size: 13px; text-decoration: underline; padding: 4px; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>第二工場 作業記録アプリ</h1>
+  <p>C1導入でどれだけ作業時間が空くかを記録します</p>
+</header>
+
+<main>
+
+  <div class="card">
+    <label>記入者</label>
+    <select id="worker">
+      <option value="">選んでください</option>
+      <option>林係長</option>
+      <option>中野主任</option>
+      <option>羽澤主任</option>
+      <option>西松主任</option>
+      <option>岩崎主任</option>
+      <option>小川主任</option>
+      <option>小原</option>
+    </select>
+
+    <label>品番・商品名</label>
+    <input type="text" id="partNo" list="partNoList" placeholder="例：手摺 ブラケット BR-○○">
+    <datalist id="partNoList"></datalist>
+
+    <label>作業の種類</label>
+    <select id="workType">
+      <option value="">選んでください</option>
+      <option>プログラムの呼び出し・修正</option>
+      <option>材料の運搬・積み込み</option>
+      <option>加工中の付き添い（EM255）</option>
+      <option>製品・残材の取り出し・仕分け</option>
+      <option>段取り替え（ネスティング含む）</option>
+      <option>金型交換</option>
+      <option>金型の研磨</option>
+      <option>抜きバリのヤスリ取り・仕上げ</option>
+      <option>追加工・手直し・修正</option>
+      <option>レーザーのノズル・レンズ清掃・ガス確認</option>
+      <option>その他</option>
+    </select>
+
+    <div class="timer" id="timerDisp">00:00</div>
+    <button class="btn btn-start" id="btnStart">▶ 作業開始</button>
+
+    <label>一枚の作業時間（分）</label>
+    <input type="number" id="minutes" step="0.1" placeholder="作業開始→完了で自動入力。手入力もOK">
+    <div class="hint">作業開始・完了を押さなくても、直接数字を入れてOKです</div>
+
+    <label>複合機（C1）で加工した場合の仮の時間（分）</label>
+    <input type="number" id="virtualMinutes" step="0.1" placeholder="わかる範囲で。なくなる作業は 0">
+
+    <div class="result-box" id="reductionBox" style="display:none">
+      この作業で浮く時間：<b id="reductionVal">-</b> 分
+    </div>
+
+    <label>メモ（任意）</label>
+    <input type="text" id="memo" placeholder="気づいたことがあれば">
+
+    <button class="btn btn-save" id="btnSave" disabled>保存する</button>
+    <div class="hint" id="saveStatus"></div>
+  </div>
+
+  <div class="card">
+    <div class="toolbar">
+      <strong>今日の記録</strong>
+      <button class="link-btn" id="btnSync">未送信を送る</button>
+    </div>
+    <table>
+      <thead><tr><th>記入者</th><th>品番</th><th>作業</th><th>分</th><th>浮く分</th><th></th></tr></thead>
+      <tbody id="historyBody"></tbody>
+      <tfoot><tr><td colspan="3">合計</td><td id="totalMinutes">0</td><td id="totalReduction">0</td><td></td></tr></tfoot>
+    </table>
+  </div>
+
+</main>
+
+<script>
+// ===== 設定 =====
+// Google Apps Script のウェブアプリURLをここに貼ってください（セットアップ手順.md 参照）
+const GAS_URL = "ここにGASのウェブアプリURLを貼る";
+
+// ===== 状態 =====
+let startTime = null;
+let timerInterval = null;
+
+const el = (id) => document.getElementById(id);
+
+function todayStr() {
+  const d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+}
+
+function loadRecords() {
+  return JSON.parse(localStorage.getItem('records') || '[]');
+}
+function saveRecords(list) {
+  localStorage.setItem('records', JSON.stringify(list));
+}
+
+function fmtTimer(ms) {
+  const totalSec = Math.floor(ms/1000);
+  const m = String(Math.floor(totalSec/60)).padStart(2,'0');
+  const s = String(totalSec%60).padStart(2,'0');
+  return m + ':' + s;
+}
+
+el('btnStart').addEventListener('click', () => {
+  if (!startTime) {
+    startTime = Date.now();
+    el('btnStart').textContent = '■ 作業完了';
+    el('btnStart').className = 'btn btn-stop';
+    timerInterval = setInterval(() => {
+      el('timerDisp').textContent = fmtTimer(Date.now() - startTime);
+    }, 500);
+  } else {
+    clearInterval(timerInterval);
+    const elapsedMin = (Date.now() - startTime) / 60000;
+    el('minutes').value = elapsedMin.toFixed(1);
+    el('btnStart').textContent = '▶ 作業開始';
+    el('btnStart').className = 'btn btn-start';
+    el('timerDisp').textContent = '00:00';
+    startTime = null;
+    updateSaveEnabled();
+    updateReduction();
+  }
+});
+
+function updateReduction() {
+  const m = parseFloat(el('minutes').value);
+  const v = parseFloat(el('virtualMinutes').value);
+  if (!isNaN(m) && !isNaN(v)) {
+    el('reductionBox').style.display = 'block';
+    el('reductionVal').textContent = (m - v).toFixed(1);
+  } else {
+    el('reductionBox').style.display = 'none';
+  }
+}
+el('minutes').addEventListener('input', () => { updateSaveEnabled(); updateReduction(); });
+el('virtualMinutes').addEventListener('input', updateReduction);
+
+function updateSaveEnabled() {
+  const ok = el('worker').value && el('partNo').value && el('workType').value && el('minutes').value;
+  el('btnSave').disabled = !ok;
+}
+['worker','partNo','workType'].forEach(id => el(id).addEventListener('input', updateSaveEnabled));
+['worker','partNo','workType'].forEach(id => el(id).addEventListener('change', updateSaveEnabled));
+
+function refreshPartNoList() {
+  const list = loadRecords();
+  const names = [...new Set(list.map(r => r.partNo))];
+  el('partNoList').innerHTML = names.map(n => `<option value="${n}">`).join('');
+}
+
+async function sendToSheet(record) {
+  if (!GAS_URL || GAS_URL.indexOf('http') !== 0) return false;
+  try {
+    const res = await fetch(GAS_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(record)
+    });
+    const data = await res.json();
+    return data.status === 'ok';
+  } catch (err) {
+    return false;
+  }
+}
+
+el('btnSave').addEventListener('click', async () => {
+  const record = {
+    id: Date.now() + '-' + Math.random().toString(36).slice(2,7),
+    date: todayStr(),
+    worker: el('worker').value,
+    partNo: el('partNo').value,
+    workType: el('workType').value,
+    minutes: parseFloat(el('minutes').value) || 0,
+    virtualMinutes: el('virtualMinutes').value === '' ? '' : parseFloat(el('virtualMinutes').value),
+    reduction: (el('virtualMinutes').value !== '' && el('minutes').value !== '')
+      ? (parseFloat(el('minutes').value) - parseFloat(el('virtualMinutes').value))
+      : '',
+    memo: el('memo').value,
+    synced: false
+  };
+
+  const list = loadRecords();
+  list.push(record);
+  saveRecords(list);
+
+  el('saveStatus').textContent = '保存しました（送信中…）';
+  const ok = await sendToSheet(record);
+  record.synced = ok;
+  saveRecords(list.map(r => r.id === record.id ? record : r));
+  el('saveStatus').textContent = ok ? '保存しました（送信済み）' : '保存しました（通信待ち。あとで「未送信を送る」を押してください）';
+
+  // フォームを一部リセット（記入者は残す）
+  el('partNo').value = '';
+  el('workType').value = '';
+  el('minutes').value = '';
+  el('virtualMinutes').value = '';
+  el('memo').value = '';
+  el('reductionBox').style.display = 'none';
+  updateSaveEnabled();
+  refreshPartNoList();
+  renderHistory();
+});
+
+el('btnSync').addEventListener('click', async () => {
+  const list = loadRecords();
+  let changed = false;
+  for (const r of list) {
+    if (!r.synced) {
+      const ok = await sendToSheet(r);
+      if (ok) { r.synced = true; changed = true; }
+    }
+  }
+  if (changed) saveRecords(list);
+  renderHistory();
+  el('saveStatus').textContent = '送信を確認しました';
+});
+
+function renderHistory() {
+  const today = todayStr();
+  const list = loadRecords().filter(r => r.date === today);
+  const tbody = el('historyBody');
+  tbody.innerHTML = '';
+  let totalMin = 0, totalRed = 0;
+  list.slice().reverse().forEach(r => {
+    totalMin += r.minutes || 0;
+    totalRed += (typeof r.reduction === 'number') ? r.reduction : 0;
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td>${r.worker}</td>
+      <td>${r.partNo}</td>
+      <td>${r.workType}</td>
+      <td>${(r.minutes||0).toFixed(1)}</td>
+      <td>${typeof r.reduction === 'number' ? r.reduction.toFixed(1) : '-'}</td>
+      <td><span class="pill ${r.synced ? 'ok' : 'wait'}">${r.synced ? '送信済' : '未送信'}</span></td>
+    `;
+    tbody.appendChild(tr);
+  });
+  el('totalMinutes').textContent = totalMin.toFixed(1);
+  el('totalReduction').textContent = totalRed.toFixed(1);
+}
+
+// 起動時
+refreshPartNoList();
+renderHistory();
+window.addEventListener('online', () => el('btnSync').click());
+</script>
+
+</body>
+</html>
