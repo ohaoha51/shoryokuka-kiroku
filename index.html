@@ -138,15 +138,15 @@
     <div class="timer" id="timerDisp">00:00</div>
     <button class="btn btn-start" id="btnStart">▶ 作業開始</button>
 
-    <label>一枚の作業時間（分）</label>
-    <input type="number" id="minutes" step="0.1" placeholder="作業開始→完了で自動入力。手入力もOK">
+    <label>一枚の作業時間（秒）</label>
+    <input type="number" id="seconds" step="1" placeholder="作業開始→完了で自動入力。手入力もOK">
     <div class="hint">作業開始・完了を押さなくても、直接数字を入れてOKです</div>
 
-    <label>複合機（C1）で加工した場合の仮の時間（分）</label>
-    <input type="number" id="virtualMinutes" step="0.1" placeholder="わかる範囲で。なくなる作業は 0">
+    <label>複合機（C1）で加工した場合の仮の時間（秒）</label>
+    <input type="number" id="virtualSeconds" step="1" placeholder="わかる範囲で。なくなる作業は 0">
 
     <div class="result-box" id="reductionBox" style="display:none">
-      この作業で浮く時間：<b id="reductionVal">-</b> 分
+      この作業で浮く時間：<b id="reductionVal">-</b> 秒
     </div>
 
     <label>メモ（任意）</label>
@@ -162,10 +162,11 @@
       <button class="link-btn" id="btnSync">未送信を送る</button>
     </div>
     <table>
-      <thead><tr><th>記入者</th><th>品番</th><th>作業</th><th>分</th><th>浮く分</th><th></th></tr></thead>
+      <thead><tr><th>記入者</th><th>品番</th><th>作業</th><th>秒</th><th>浮く秒</th><th></th></tr></thead>
       <tbody id="historyBody"></tbody>
       <tfoot><tr><td colspan="3">合計</td><td id="totalMinutes">0</td><td id="totalReduction">0</td><td></td></tr></tfoot>
     </table>
+    <div class="hint" id="totalConv"></div>
   </div>
 
 </main>
@@ -210,8 +211,8 @@ el('btnStart').addEventListener('click', () => {
     }, 500);
   } else {
     clearInterval(timerInterval);
-    const elapsedMin = (Date.now() - startTime) / 60000;
-    el('minutes').value = elapsedMin.toFixed(1);
+    const elapsedSec = Math.round((Date.now() - startTime) / 1000);
+    el('seconds').value = elapsedSec;
     el('btnStart').textContent = '▶ 作業開始';
     el('btnStart').className = 'btn btn-start';
     el('timerDisp').textContent = '00:00';
@@ -222,20 +223,20 @@ el('btnStart').addEventListener('click', () => {
 });
 
 function updateReduction() {
-  const m = parseFloat(el('minutes').value);
-  const v = parseFloat(el('virtualMinutes').value);
-  if (!isNaN(m) && !isNaN(v)) {
+  const s = parseFloat(el('seconds').value);
+  const v = parseFloat(el('virtualSeconds').value);
+  if (!isNaN(s) && !isNaN(v)) {
     el('reductionBox').style.display = 'block';
-    el('reductionVal').textContent = (m - v).toFixed(1);
+    el('reductionVal').textContent = (s - v).toFixed(0);
   } else {
     el('reductionBox').style.display = 'none';
   }
 }
-el('minutes').addEventListener('input', () => { updateSaveEnabled(); updateReduction(); });
-el('virtualMinutes').addEventListener('input', updateReduction);
+el('seconds').addEventListener('input', () => { updateSaveEnabled(); updateReduction(); });
+el('virtualSeconds').addEventListener('input', updateReduction);
 
 function updateSaveEnabled() {
-  const ok = el('worker').value && el('partNo').value && el('workType').value && el('minutes').value;
+  const ok = el('worker').value && el('partNo').value && el('workType').value && el('seconds').value;
   el('btnSave').disabled = !ok;
 }
 ['worker','partNo','workType'].forEach(id => el(id).addEventListener('input', updateSaveEnabled));
@@ -269,10 +270,10 @@ el('btnSave').addEventListener('click', async () => {
     worker: el('worker').value,
     partNo: el('partNo').value,
     workType: el('workType').value,
-    minutes: parseFloat(el('minutes').value) || 0,
-    virtualMinutes: el('virtualMinutes').value === '' ? '' : parseFloat(el('virtualMinutes').value),
-    reduction: (el('virtualMinutes').value !== '' && el('minutes').value !== '')
-      ? (parseFloat(el('minutes').value) - parseFloat(el('virtualMinutes').value))
+    minutes: parseFloat(el('seconds').value) || 0,
+    virtualMinutes: el('virtualSeconds').value === '' ? '' : parseFloat(el('virtualSeconds').value),
+    reduction: (el('virtualSeconds').value !== '' && el('seconds').value !== '')
+      ? (parseFloat(el('seconds').value) - parseFloat(el('virtualSeconds').value))
       : '',
     memo: el('memo').value,
     synced: false
@@ -291,8 +292,8 @@ el('btnSave').addEventListener('click', async () => {
   // フォームを一部リセット（記入者は残す）
   el('partNo').value = '';
   el('workType').value = '';
-  el('minutes').value = '';
-  el('virtualMinutes').value = '';
+  el('seconds').value = '';
+  el('virtualSeconds').value = '';
   el('memo').value = '';
   el('reductionBox').style.display = 'none';
   updateSaveEnabled();
@@ -319,23 +320,24 @@ function renderHistory() {
   const list = loadRecords().filter(r => r.date === today);
   const tbody = el('historyBody');
   tbody.innerHTML = '';
-  let totalMin = 0, totalRed = 0;
+  let totalSec = 0, totalRed = 0;
   list.slice().reverse().forEach(r => {
-    totalMin += r.minutes || 0;
+    totalSec += r.minutes || 0;
     totalRed += (typeof r.reduction === 'number') ? r.reduction : 0;
     const tr = document.createElement('tr');
     tr.innerHTML = `
       <td>${r.worker}</td>
       <td>${r.partNo}</td>
       <td>${r.workType}</td>
-      <td>${(r.minutes||0).toFixed(1)}</td>
-      <td>${typeof r.reduction === 'number' ? r.reduction.toFixed(1) : '-'}</td>
+      <td>${Math.round(r.minutes||0)}</td>
+      <td>${typeof r.reduction === 'number' ? Math.round(r.reduction) : '-'}</td>
       <td><span class="pill ${r.synced ? 'ok' : 'wait'}">${r.synced ? '送信済' : '未送信'}</span></td>
     `;
     tbody.appendChild(tr);
   });
-  el('totalMinutes').textContent = totalMin.toFixed(1);
-  el('totalReduction').textContent = totalRed.toFixed(1);
+  el('totalMinutes').textContent = Math.round(totalSec);
+  el('totalReduction').textContent = Math.round(totalRed);
+  el('totalConv').textContent = `（合計 約${(totalSec/60).toFixed(1)}分、浮く時間 約${(totalRed/60).toFixed(1)}分）`;
 }
 
 // 起動時
