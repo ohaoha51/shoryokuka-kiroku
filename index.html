@@ -127,14 +127,16 @@
       <option value="">選んでください</option>
       <option>プログラムの呼び出し・修正</option>
       <option>材料の運搬・積み込み</option>
-      <option>加工中の付き添い（EM255）</option>
+      <option>EM255　現作業時間</option>
       <option>製品・残材の取り出し・仕分け</option>
       <option>段取り替え（ネスティング含む）</option>
       <option>金型交換</option>
       <option>金型の研磨</option>
       <option>抜きバリのヤスリ取り・仕上げ</option>
       <option>追加工・手直し・修正</option>
-      <option>レーザーのノズル・レンズ清掃・ガス確認</option>
+      <option>加工後の材料取り外し（C1新規）</option>
+      <option>スケッチ材（試し加工）1枚分（C1新規）</option>
+      <option>レーザーのノズル・レンズ清掃・ガス確認（C1新規）</option>
       <option>その他</option>
     </select>
 
@@ -156,11 +158,9 @@
 
     <label>複合機（C1）で加工した場合の仮の時間（秒）</label>
     <input type="number" id="virtualSeconds" step="1" placeholder="わかる範囲で。なくなる作業は 0">
-    <div class="hint">「導入後の扱い」で「なくなる」を選ぶと自動で0になります</div>
+    <div class="hint">「なくなる」は自動で0、「変わらない」は自動で現作業時間と同じ、「新たに増える」はこの欄だけ入力します</div>
 
-    <div class="result-box" id="reductionBox" style="display:none">
-      この作業1回で浮く時間：<b id="reductionVal">-</b> 秒
-    </div>
+    <div class="result-box" id="reductionBox" style="display:none"></div>
 
     <label>ロット数（1回の受注で何個作るか）</label>
     <input type="number" id="lotQty" step="1" min="0" placeholder="例：20">
@@ -169,10 +169,7 @@
     <input type="number" id="annualOrders" step="1" min="0" placeholder="例：12">
     <div class="hint">わかる範囲でOKです（去年の実績や感覚でも構いません）</div>
 
-    <div class="result-box" id="dailyBox" style="display:none">
-      年間の浮く時間：<b id="annualVal">-</b> 時間<br>
-      1日あたりに換算：<b id="dailyVal">-</b> 分（年間稼働日数260日で割った目安）
-    </div>
+    <div class="result-box" id="dailyBox" style="display:none"></div>
 
     <label>理由（なぜ減るか）<span class="req">※必須</span></label>
     <input type="text" id="reason" placeholder="例：レーザー加工で抜きバリが出ないため">
@@ -188,7 +185,7 @@
     </div>
     <div class="table-wrap">
     <table>
-      <thead><tr><th>記入者</th><th>品番</th><th>作業</th><th>扱い</th><th>年間時間</th><th>1日分(分)</th><th></th></tr></thead>
+      <thead><tr><th>記入者</th><th>品番</th><th>作業</th><th>扱い</th><th>年間h(+削減/-増加)</th><th>1日分(分)</th><th></th></tr></thead>
       <tbody id="historyBody"></tbody>
       <tfoot><tr><td colspan="4">合計</td><td id="totalAnnual">0</td><td id="totalDaily">0</td><td></td></tr></tfoot>
     </table>
@@ -253,11 +250,19 @@ el('btnStart').addEventListener('click', () => {
 });
 
 el('status').addEventListener('change', () => {
-  if (el('status').value === 'なくなる') {
+  const status = el('status').value;
+  el('seconds').disabled = false;
+  el('virtualSeconds').disabled = false;
+
+  if (status === 'なくなる') {
     el('virtualSeconds').value = '0';
     el('virtualSeconds').disabled = true;
-  } else {
-    el('virtualSeconds').disabled = false;
+  } else if (status === '変わらない') {
+    el('virtualSeconds').value = el('seconds').value;
+    el('virtualSeconds').disabled = true;
+  } else if (status === '新たに増える') {
+    el('seconds').value = '0';
+    el('seconds').disabled = true;
   }
   updateReduction();
   updateSaveEnabled();
@@ -267,8 +272,13 @@ function updateReduction() {
   const s = parseFloat(el('seconds').value);
   const v = parseFloat(el('virtualSeconds').value);
   if (!isNaN(s) && !isNaN(v)) {
+    const diff = s - v;
     el('reductionBox').style.display = 'block';
-    el('reductionVal').textContent = (s - v).toFixed(0);
+    if (diff >= 0) {
+      el('reductionBox').innerHTML = `この作業1回で浮く時間：<b>${diff.toFixed(0)}</b> 秒`;
+    } else {
+      el('reductionBox').innerHTML = `この作業1回で増える時間：<b>${Math.abs(diff).toFixed(0)}</b> 秒`;
+    }
   } else {
     el('reductionBox').style.display = 'none';
   }
@@ -281,19 +291,29 @@ function updateDaily() {
   const lot = parseFloat(el('lotQty').value);
   const orders = parseFloat(el('annualOrders').value);
   if (!isNaN(s) && !isNaN(v) && !isNaN(lot) && lot >= 0 && !isNaN(orders) && orders >= 0) {
-    const perPieceReductionSec = s - v;
-    const annualReductionSec = perPieceReductionSec * lot * orders;
-    const annualHours = annualReductionSec / 3600;
-    const dailyMin = annualReductionSec / ANNUAL_WORKDAYS / 60;
+    const diffSec = s - v;
+    const annualDiffSec = diffSec * lot * orders;
+    const annualHours = annualDiffSec / 3600;
+    const dailyMin = annualDiffSec / ANNUAL_WORKDAYS / 60;
     el('dailyBox').style.display = 'block';
-    el('annualVal').textContent = annualHours.toFixed(1);
-    el('dailyVal').textContent = dailyMin.toFixed(1);
+    if (annualDiffSec >= 0) {
+      el('dailyBox').innerHTML = `年間の浮く時間：<b>${annualHours.toFixed(1)}</b> 時間<br>1日あたりに換算：<b>${dailyMin.toFixed(1)}</b> 分（年間稼働日数260日で割った目安）`;
+    } else {
+      el('dailyBox').innerHTML = `年間の増える時間：<b>${Math.abs(annualHours).toFixed(1)}</b> 時間<br>1日あたりに換算：<b>${Math.abs(dailyMin).toFixed(1)}</b> 分（年間稼働日数260日で割った目安）`;
+    }
   } else {
     el('dailyBox').style.display = 'none';
   }
 }
 
-['seconds','virtualSeconds'].forEach(id => el(id).addEventListener('input', () => { updateSaveEnabled(); updateReduction(); }));
+el('seconds').addEventListener('input', () => {
+  if (el('status').value === '変わらない') {
+    el('virtualSeconds').value = el('seconds').value;
+  }
+  updateSaveEnabled();
+  updateReduction();
+});
+el('virtualSeconds').addEventListener('input', () => { updateSaveEnabled(); updateReduction(); });
 ['lotQty','annualOrders'].forEach(id => el(id).addEventListener('input', updateDaily));
 
 function updateSaveEnabled() {
@@ -330,16 +350,19 @@ async function sendToSheet(record) {
 el('btnSave').addEventListener('click', async () => {
   const secondsVal = parseFloat(el('seconds').value) || 0;
   const virtualVal = el('virtualSeconds').value === '' ? '' : parseFloat(el('virtualSeconds').value);
-  const reductionSeconds = (virtualVal !== '') ? (secondsVal - virtualVal) : '';
+  const diffSeconds = (virtualVal !== '') ? (secondsVal - virtualVal) : '';
+  const reductionSeconds = (diffSeconds !== '' && diffSeconds >= 0) ? diffSeconds : '';
+  const increaseSeconds = (diffSeconds !== '' && diffSeconds < 0) ? Math.abs(diffSeconds) : '';
+
   const lotQtyVal = el('lotQty').value === '' ? '' : parseFloat(el('lotQty').value);
   const annualOrdersVal = el('annualOrders').value === '' ? '' : parseFloat(el('annualOrders').value);
-  const annualReductionSeconds = (reductionSeconds !== '' && lotQtyVal !== '' && annualOrdersVal !== '')
-    ? (reductionSeconds * lotQtyVal * annualOrdersVal)
+  const annualDiffSeconds = (diffSeconds !== '' && lotQtyVal !== '' && annualOrdersVal !== '')
+    ? (diffSeconds * lotQtyVal * annualOrdersVal)
     : '';
-  const annualReductionHours = (annualReductionSeconds !== '') ? (annualReductionSeconds / 3600) : '';
-  const dailyReductionMinutes = (annualReductionSeconds !== '')
-    ? (annualReductionSeconds / ANNUAL_WORKDAYS / 60)
-    : '';
+  const annualReductionHours = (annualDiffSeconds !== '' && annualDiffSeconds >= 0) ? (annualDiffSeconds / 3600) : '';
+  const annualIncreaseHours = (annualDiffSeconds !== '' && annualDiffSeconds < 0) ? (Math.abs(annualDiffSeconds) / 3600) : '';
+  const dailyReductionMinutes = (annualDiffSeconds !== '' && annualDiffSeconds >= 0) ? (annualDiffSeconds / ANNUAL_WORKDAYS / 60) : '';
+  const dailyIncreaseMinutes = (annualDiffSeconds !== '' && annualDiffSeconds < 0) ? (Math.abs(annualDiffSeconds) / ANNUAL_WORKDAYS / 60) : '';
 
   const record = {
     id: Date.now() + '-' + Math.random().toString(36).slice(2,7),
@@ -351,10 +374,13 @@ el('btnSave').addEventListener('click', async () => {
     status: el('status').value,
     virtualSeconds: virtualVal,
     reductionSeconds: reductionSeconds,
+    increaseSeconds: increaseSeconds,
     lotQty: lotQtyVal,
     annualOrders: annualOrdersVal,
     annualReductionHours: annualReductionHours,
+    annualIncreaseHours: annualIncreaseHours,
     dailyReductionMinutes: dailyReductionMinutes,
+    dailyIncreaseMinutes: dailyIncreaseMinutes,
     reason: el('reason').value,
     synced: false
   };
@@ -373,6 +399,7 @@ el('btnSave').addEventListener('click', async () => {
   el('partNo').value = '';
   el('workType').value = '';
   el('seconds').value = '';
+  el('seconds').disabled = false;
   el('status').value = '';
   el('virtualSeconds').value = '';
   el('virtualSeconds').disabled = false;
@@ -405,25 +432,35 @@ function renderHistory() {
   const list = loadRecords().filter(r => r.date === today);
   const tbody = el('historyBody');
   tbody.innerHTML = '';
-  let totalAnnual = 0, totalDaily = 0;
+  let totalReductionHours = 0, totalIncreaseHours = 0, totalReductionMin = 0, totalIncreaseMin = 0;
   list.slice().reverse().forEach(r => {
-    totalAnnual += (typeof r.annualReductionHours === 'number') ? r.annualReductionHours : 0;
-    totalDaily += (typeof r.dailyReductionMinutes === 'number') ? r.dailyReductionMinutes : 0;
+    totalReductionHours += (typeof r.annualReductionHours === 'number') ? r.annualReductionHours : 0;
+    totalIncreaseHours += (typeof r.annualIncreaseHours === 'number') ? r.annualIncreaseHours : 0;
+    totalReductionMin += (typeof r.dailyReductionMinutes === 'number') ? r.dailyReductionMinutes : 0;
+    totalIncreaseMin += (typeof r.dailyIncreaseMinutes === 'number') ? r.dailyIncreaseMinutes : 0;
+
+    const annualH = (typeof r.annualReductionHours === 'number') ? r.annualReductionHours
+      : (typeof r.annualIncreaseHours === 'number' ? -r.annualIncreaseHours : null);
+    const dailyM = (typeof r.dailyReductionMinutes === 'number') ? r.dailyReductionMinutes
+      : (typeof r.dailyIncreaseMinutes === 'number' ? -r.dailyIncreaseMinutes : null);
+    const annualDisp = annualH === null ? '-' : (annualH >= 0 ? `+${annualH.toFixed(1)}` : annualH.toFixed(1));
+    const dailyDisp = dailyM === null ? '-' : (dailyM >= 0 ? `+${dailyM.toFixed(1)}` : dailyM.toFixed(1));
+
     const tr = document.createElement('tr');
     tr.innerHTML = `
       <td>${r.worker}</td>
       <td>${r.partNo}</td>
       <td>${r.workType}</td>
       <td>${r.status || '-'}</td>
-      <td>${typeof r.annualReductionHours === 'number' ? r.annualReductionHours.toFixed(1) : '-'}</td>
-      <td>${typeof r.dailyReductionMinutes === 'number' ? r.dailyReductionMinutes.toFixed(1) : '-'}</td>
+      <td>${annualDisp}</td>
+      <td>${dailyDisp}</td>
       <td><span class="pill ${r.synced ? 'ok' : 'wait'}">${r.synced ? '送信済' : '未送信'}</span></td>
     `;
     tbody.appendChild(tr);
   });
-  el('totalAnnual').textContent = totalAnnual.toFixed(1);
-  el('totalDaily').textContent = totalDaily.toFixed(1);
-  el('totalConv').textContent = `（年間の浮く時間の合計：約${totalAnnual.toFixed(1)}時間／1日あたり合計：約${totalDaily.toFixed(1)}分）`;
+  el('totalAnnual').textContent = (totalReductionHours - totalIncreaseHours).toFixed(1);
+  el('totalDaily').textContent = (totalReductionMin - totalIncreaseMin).toFixed(1);
+  el('totalConv').textContent = `（削減：年間約${totalReductionHours.toFixed(1)}時間／増加：年間約${totalIncreaseHours.toFixed(1)}時間　→　差し引き1日あたり約${(totalReductionMin - totalIncreaseMin).toFixed(1)}分）`;
 }
 
 // 起動時
